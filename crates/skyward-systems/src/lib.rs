@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+pub mod avb;
 pub mod boot;
 pub mod install;
 pub mod package;

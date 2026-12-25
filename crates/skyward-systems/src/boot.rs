@@ -198,4 +198,49 @@ pub(crate) mod tests {
         assert_eq!(found[1].1, b"new");
         assert!(with_program(&made, Some(1 << 20), b"new", &start()).is_err(), "an own ramdisk longer than the image's");
     }
+
+    #[test]
+    fn avb_footed_init_boot_round_trips_through_with_start_starts_from_data_and_with_program() {
+        let own_raw = template(b"its own archive");
+        let expected_props = vec![
+            ("com.android.build.init_boot.os_version".to_string(), b"17".to_vec()),
+            (
+                "com.android.build.init_boot.fingerprint".to_string(),
+                b"Xiaomi/yupei/miproduct:17/CP2A.260605.016/OS4.0.12.0.XPZCNXM:user/release-keys".to_vec(),
+            ),
+            ("com.android.build.init_boot.security_patch".to_string(), b"2026-09-01".to_vec()),
+        ];
+        // Simulate an input init_boot.img that ALREADY has a trailing AVBf footer + PROP descriptors (8 MiB partition).
+        let own_footed = crate::avb::footed_with_properties(&own_raw[..8192], "init_boot", 8 << 20, &[0x11; 32], 0, &expected_props).unwrap();
+        crate::avb::tests::verify_unsigned_footer(&own_footed, "init_boot");
+        assert_eq!(crate::avb::extract_properties(&own_footed), expected_props);
+
+        // with_start cleanly ignores the old AVBf footer, appends /skyward/map + system.toml,
+        // and init_boot_footed_preserving re-wraps with a fresh AVBf footer while keeping all PROPs.
+        let (rebuilt, own_ramdisk) = with_start(&own_footed, b"program-v1", &start()).unwrap();
+        let footed_v1 = crate::avb::init_boot_footed_preserving(&rebuilt, &own_footed, 8 << 20).unwrap();
+        assert_eq!(footed_v1.len(), 8 << 20);
+        let (orig_size, _, _, rb) = crate::avb::tests::verify_unsigned_footer(&footed_v1, "init_boot");
+        assert_eq!(orig_size, rebuilt.len() as u64);
+        assert_eq!(rb, 0);
+        assert_eq!(crate::avb::extract_properties(&footed_v1), expected_props, "PROPs survive with_start");
+        assert!(starts_from_data(&footed_v1), "AVB-footed init_boot is recognized by starts_from_data");
+
+        // Re-running with_program on the AVB-footed image strips the old footer, updates the
+        // program cleanly, and preserves all AVB PROP descriptors in the fresh footer.
+        let rebuilt_v2 = with_program(&footed_v1, Some(own_ramdisk), b"program-v2", &start()).unwrap();
+        let footed_v2 = crate::avb::init_boot_footed_preserving(&rebuilt_v2, &footed_v1, 8 << 20).unwrap();
+        let (orig_size_v2, _, _, rb_v2) = crate::avb::tests::verify_unsigned_footer(&footed_v2, "init_boot");
+        assert_eq!(orig_size_v2, rebuilt_v2.len() as u64);
+        assert_eq!(rb_v2, 0);
+        assert_eq!(crate::avb::extract_properties(&footed_v2), expected_props, "PROPs survive with_program");
+        assert!(starts_from_data(&footed_v2));
+
+        let parsed = BootImage::parse(&footed_v2).unwrap();
+        let (theirs, ours) = parsed.ramdisk.split_at(own_ramdisk as usize);
+        assert_eq!(theirs, b"its own archive");
+        let found = entries(ours);
+        assert_eq!(found.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["skyward", MAP, START]);
+        assert_eq!(found[1].1, b"program-v2");
+    }
 }

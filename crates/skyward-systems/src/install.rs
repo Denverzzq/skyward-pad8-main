@@ -309,15 +309,20 @@ mod sys {
             write_root(zip, &root, contents.root, progress)?;
             progress(Step::Finishing);
             let start = Start { id: id.clone(), filesystem: contents.manifest.filesystem.clone(), init: contents.manifest.init.clone(), root: root.clone() };
-            let (init_boot, own_ramdisk) = match contents.init_boot {
+            let (init_boot, own_ramdisk, prop_source) = match contents.init_boot {
                 true => {
                     let mut own = Vec::new();
                     zip.by_name(INIT_BOOT).context("open init_boot.img")?.read_to_end(&mut own).context("read init_boot.img")?;
                     let (image, own_ramdisk) = boot::with_start(&own, program, &start)?;
-                    (image, Some(own_ramdisk))
+                    (image, Some(own_ramdisk), own)
                 }
-                false => (boot::init_boot(&fs::read(store::partition(by_name(), store::INIT_BOOT, slot)).context("read the phone's init_boot")?, program, &start)?, None),
+                false => {
+                    let phone = fs::read(store::partition(by_name(), store::INIT_BOOT, slot)).context("read the phone's init_boot")?;
+                    let image = boot::init_boot(&phone, program, &start)?;
+                    (image, None, phone)
+                }
             };
+            let init_boot = crate::avb::init_boot_footed_preserving(&init_boot, &prop_source, state.store.as_ref().expect("made above").init_boot)?;
             let own_vendor_boot_bytes = match contents.vendor_boot {
                 Some(vb_len) => {
                     let mut own = Vec::with_capacity(vb_len as usize);

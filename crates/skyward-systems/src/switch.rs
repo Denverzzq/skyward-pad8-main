@@ -61,13 +61,15 @@ pub fn resume(places: &Places) -> Result<bool> {
 }
 
 /// The other system's init_boot image as stored, made again with the
-/// program at `places.program`.
+/// program at `places.program`, and wrapped in an unsigned AVB 1.0 hash
+/// footer filling `store.init_boot`.
 fn other_init_boot(places: &Places, state: &State) -> Result<Vec<u8>> {
     let store = state.store.as_ref().context("no store holds the boot sets")?;
     let system = state.system.as_ref().context("no other system is installed")?;
     let stored = store::init_boot(store, places.store, &system.set)?;
     let program = fs::read(places.program).with_context(|| format!("read {}", places.program.display()))?;
-    boot::with_program(&stored, system.own_ramdisk, &program, &system.start())
+    let raw = boot::with_program(&stored, system.own_ramdisk, &program, &system.start())?;
+    crate::avb::init_boot_footed_preserving(&raw, &stored, store.init_boot)
 }
 
 /// Finish the switch the state holds; `init_boot` is the other system's
@@ -388,6 +390,12 @@ mod tests {
         assert_eq!(b.read("boot_a"), vec![0x5a; 8192]);
         assert_eq!(b.read("vendor_boot_a"), vec![0x5c; 12288]);
         assert_eq!(b.program_in("init_boot_a"), b"new program");
+        // Written init_boot_a carries a valid unsigned AVB 1.0 footer at partition_size - 64.
+        let ib = b.read("init_boot_a");
+        assert_eq!(ib.len(), 16384);
+        let (_, _, _, rb) = crate::avb::tests::verify_unsigned_footer(&ib, "init_boot");
+        assert_eq!(rb, 0);
+        assert!(crate::boot::starts_from_data(&ib), "AVB-footed init_boot still detected by starts_from_data");
         let s = State::load(&b.state).unwrap();
         let written = s.written.as_ref().unwrap();
         assert!(!written.vendor_boot.is_empty());
