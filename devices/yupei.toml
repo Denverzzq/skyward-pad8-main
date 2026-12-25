@@ -1,0 +1,131 @@
+[device]
+codename = "yupei"
+brand = "Xiaomi"
+model = "Xiaomi Pad 8"
+ab = true
+soc = { hans = "第四代骁龙®8s移动平台", hant = "Snapdragon® 8s Gen 4 行動平台", en = "Snapdragon® 8s Gen 4 Mobile Platform" }
+os_version_prop = "ro.mi.os.version.incremental"
+
+[display]
+# Native DRM panel mode on card0-DSI-1 is 3200x2136 landscape.
+width = 3200
+height = 2136
+density = 440
+diagonal = 11.2
+# RoundedCorner radius reported by DisplayDeviceInfo on Xiaomi Pad 8.
+corner_radius = 54
+
+[modules]
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+# The touchscreen: Novatek NT36532E over SPI, behind Xiaomi's touch layer
+# (xiaomi_touch, pulled in via modules.dep). Its THP firmware is loaded from
+# /odm/firmware/novatek_nt36532_yupei_fw_csot.bin.
+load = ["nt36532_touch"]
+
+# NT36532E on yupei runs THP-only firmware: raw capacitive frames are delivered
+# through /dev/xiaomi-touch and processed into multitouch coordinates by
+# vendor.xiaomi.hw.touchfeature-service (libtouchreport.so). Keep
+# enable_touch_raw = 1 so THP raw frame streaming stays active.
+[touch]
+# Portrait digitizer (0..213599 x 0..319999) on a 3200x2136 landscape DRM panel
+# (stock prop.default: ro.surface_flinger.primary_display_orientation=ORIENTATION_270,
+# ro.minui.default_rotation=ROTATION_LEFT).
+rotation = 270
+writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "1" }]
+
+# Hand the touch layer's device node and sysfs switches to system:system as
+# /odm/etc/init/vendor.xiaomi.hw.touchfeature-service.rc does on boot.
+[[owners]]
+user = "system"
+group = "system"
+mode = 0o666
+paths = [
+    "/dev/xiaomi-touch",
+]
+
+[[owners]]
+user = "system"
+group = "system"
+mode = 0o664
+paths = [
+    "/sys/class/touch/touch_dev/enable_touch_raw",
+    "/sys/class/touch/touch_dev/resolution_factor",
+    "/sys/class/touch/touch_dev/palm_sensor",
+    "/sys/class/touch/touch_dev/touch_finger_status",
+    "/sys/class/touch/touch_dev/touch_doze_analysis",
+    "/sys/class/touch/touch_dev/touch_ic_buffer",
+    "/sys/class/touch/touch_dev/abnormal_event",
+    "/sys/class/touch/touch_dev/touch_thp_ic_cmd",
+    "/sys/class/touch/touch_dev/touch_thp_ic_cmd_data",
+    "/proc/tp_fw_version",
+    "/proc/tp_lockdown_info",
+    "/proc/tp_selftest",
+]
+
+# Firmware images for ADSP/TEE secure world apps and wireless radios live on
+# the modem partition.
+[firmware]
+partition = "modem"
+
+# The persist partition holds secure-world rollback/key data and sensor/radio
+# calibration.
+[partitions]
+mounted = ["persist"]
+
+# Run Qualcomm's post-boot script once so CPUs move off the boot performance
+# governor onto WALT and idle power collapse is enabled in recovery.
+[[service]]
+path = "/vendor/bin/sh"
+args = ["/vendor/bin/init.kernel.post_boot.sh"]
+libraries = ["/system/lib64", "/vendor/lib64"]
+oneshot = true
+user = "root"
+groups = ["root", "system", "wakelock", "graphics"]
+
+# Xiaomi TouchFeature THP daemon: reads raw capacitive frames from
+# /dev/xiaomi-touch and reports multitouch coordinates on NVTCapacitiveTouchScreen.
+[[service]]
+path = "/odm/bin/hw/vendor.xiaomi.hw.touchfeature-service"
+libraries = [
+    "/system/lib64",
+    "/vendor/lib64",
+    "/vendor/lib64/hw",
+    "/odm/lib64",
+    "/mnt/system/system/lib64",
+    "/mnt/system/system/lib64/bootstrap",
+]
+ready_service = "vendor.xiaomi.hw.touchfeature.ITouchFeature/default"
+user = "system"
+groups = ["system", "input"]
+capabilities = ["SYS_NICE"]
+
+# The update server the stock updater of the Chinese system asks.
+[update]
+server = "https://update.miui.com/updates/miotaV3.php"
+
+# The stock build the recovery is made on: HyperOS OS4.0.12.0.XPZCNXM (Android 17).
+[stock]
+version = "OS4.0.12.0.XPZCNXM"
+package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS4.0.12.0.XPZCNXM/yupei-ota_full-OS4.0.12.0.XPZCNXM-user-17.0-local.zip"
+recovery = "5921aa1f0144658e3e08748d560ca53933cb6d44d99334f08c72e1ef1479911f"
+
+[backup]
+efs = ["modemst1", "modemst2", "fsg", "fsc", "persist"]
+data_skipped = [
+    "vendor/tzstorage",
+    "vendor/qtee",
+    "vendor/mitee",
+]
+
+[wipe]
+logs = [
+    "/data/miuilog",
+    "/data/vendor/diag",
+    "/data/vendor/bsplog",
+    "/data/vendor/log",
+    "/data/vendor/ramdump",
+    "/data/vendor/ramdump_ssr",
+    "/data/vendor/ssrdump",
+    "/data/vendor/tombstones",
+    "/data/vendor/wlan_logs",
+]
