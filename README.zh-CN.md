@@ -2,9 +2,10 @@
 
 # Skyward
 
-[English](README.md) | 简体中文
->[!WARNING]
->当前没有开始适配，请勿使用。有需要请去原作者仓库。
+[小米平板 8（`yupei`）适配说明](README.md) | 简体中文（上游功能总览）
+
+> [!NOTE]
+> 本仓库为 **小米平板 8（`yupei` / SM8735P）** 的 Skyward 适配与主线 Linux 双系统三分区扩展分支，已完成实机验收（配套 Ubuntu 26.04 仓库见 [Denverzzq/xiaomi-pad8-ubuntu](https://github.com/Denverzzq/xiaomi-pad8-ubuntu)）。Pad 8 专属改动与刷入说明请先阅读 [README.md](README.md)；下方保留上游 [kirklin/skyward](https://github.com/kirklin/skyward) 的完整功能介绍。
 
 Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
@@ -90,6 +91,7 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 | 机型 | 代号 | 测试的系统版本 |
 | --- | --- | --- |
+| 小米平板 8 | `yupei` | OS4.0.12.0.XPZCNXM（Android 17，本分支实机验收） |
 | 小米 17 Ultra | `nezha` | OS4.0.4.0.XPACNXM（Android 17） |
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |

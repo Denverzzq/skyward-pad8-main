@@ -1,11 +1,14 @@
 # Skyward for Xiaomi Pad 8 (`yupei`)
 
-基于上游 [kirklin/skyward](https://github.com/kirklin/skyward)（Rust 从零编写的 Android Recovery）移植并扩展的 **小米平板 8（`yupei` / 型号 `25097RP43C` / SM8735P）** 适配版本，新增对**主线 Linux 双系统（单槽三分区 `init_boot` + `vendor_boot` + `boot` 轮换）**的支持。
+> **配套主线 Linux / Ubuntu 26.04 仓库**：[Denverzzq/xiaomi-pad8-ubuntu](https://github.com/Denverzzq/xiaomi-pad8-ubuntu) · 上游 Skyward 完整功能说明：[README.zh-CN.md](README.zh-CN.md)
 
-> [!WARNING]
-> **当前处于适配验证阶段（WIP）**：
-> - `yupei` 纯 RAM 引导、3200×2136 横屏显示、NT36532E THP 270° 旋转触控、电量显示、Android 17 FBE `/data` 解密、ADB 与 MTP 均已实机验证通过。
-> - 三分区轮换扩展已通过全部 `1,162` 项工作区单元测试及双端 `clippy`，但 **真实 `recovery_a` 冷启动与双系统实机互切仍在最终验收中**，普通用户请等待正式 Release 后再刷入，刷机前务必做好关键分区备份。
+基于上游 [kirklin/skyward](https://github.com/kirklin/skyward)（Rust 从零编写的 Android Recovery）移植并扩展的 **小米平板 8（`yupei` / 型号 `25097RP43C` / SM8735P）** 适配版本，新增对**主线 Linux 双系统（单槽三分区 `init_boot` + `vendor_boot` + `boot` 轮换 + AVB Footer 保留）**的支持。
+
+> [!TIP]
+> **✅ 全栈实机验收通过**：
+> - `recovery_a` 持久化冷启动、3200×2136 横屏显示、NT36532E THP 270° 旋转触控、电量显示、Android 17 FBE `/data` 解密、ADB 与 MTP 全部实机稳定运行。
+> - **零改写 GPT 双系统实机验收通过**：100 GiB 原生 Ubuntu 26.04 LTS（Linux 7.4-rc2）与 HyperOS `OS4.0.12.0.XPZCNXM` 多次往返一键互切、冷启、休眠唤醒均验证通过。
+> - GitHub Actions CI（`clippy`、`cargo test`、`cargo-ndk` 与 `Recovery for yupei` 自动打包）已打通，可直接从 Actions Artifacts 下载自动构建好的 `yupei` 镜像，或按下方步骤本地构建。
 
 ---
 
@@ -30,10 +33,11 @@
 - **直连 TEE Weaver 识别**（`crates/skyward-programs/src/secure.rs`）：新增 `Through::Direct` 支持 `yupei` 的 `/odm/bin/hw/android.hardware.weaver`，打通 Android 17 FBE 锁屏密码解密。
 - **电池属性容错**（`crates/skyward-info`）：读取可选电池 sysfs 属性时容忍 `ENODATA`，避免早期 `cycle_count` 暂未就绪导致电量信息整体失效。
 
-### 2. 主线 Linux 双系统：单槽三分区轮换扩展
+### 2. 主线 Linux 双系统：单槽三分区轮换与 AVB Footer 保留
 上游 Skyward 默认面向共享原厂 `vendor_boot` 的第二系统，仅轮换 `boot` 与 `init_boot`。为了在**不修改 GPT 分区表**的前提下原生运行带独立主线设备树（DTB）的 Ubuntu 26.04，本项目对 `crates/skyward-systems` 与 `crates/skyward-install` 进行了向下兼容的扩展：
 - **支持可选 `vendor_boot.img`**：第二系统 `.zip` 安装包支持携带 `vendor_boot.img`（自动校验 `VNDRBOOT` v3/v4 头）；不含 `vendor_boot.img` 的原有两分区包仍 100% 向下兼容。
 - **单槽三分区轮换（`init_boot → vendor_boot → boot`）**：Store 扩展至三分区（`yupei` 单槽 `200 MiB`，双缓冲 3 槽共 `600 MiB`），严格按 `init_boot → vendor_boot → boot` 顺序写入，每分区执行 `sync + drop_cache + SHA-256` 回读校验，并完整保留 `/metadata/skyward/systems.toml` 断电续传与 `Held::Rewritten` 外部篡改拦截。
+- **`init_boot` AVB Footer 与属性描述符保留（`crates/skyward-systems/src/avb.rs`）**：在向 `init_boot` 追加 `/skyward/map` 时，自动剥离旧 AVB Footer、重建完整分区大小的 VBMeta 哈希页脚，并无损保留原厂 `com.android.build.init_boot.*` 属性描述符，满足 SM8735P ABL 的 Boot Image v4 启动校验要求。
 - **保持不动的关键分区**：切换系统绝不触碰 `recovery`、`dtbo`、`vbmeta`、`persist`、`super`、另一槽位（`_b`）及 GPT 分区表；第二系统根文件系统与启动镜像库通过 F2FS `pin_file` + `immutable` + `FIEMAP` + `dm-linear` 驻留在 `userdata` 中，开机由 `/skyward/map` 自动映射为 `/dev/skyward-root`。
 
 ### 第二系统安装包结构（`.zip`）
@@ -63,9 +67,12 @@ cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
 cargo build --release -p skyward-pack
 RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
 
-# 3. 基于原厂 OS4.0.12.0 recovery.img 打包（请替换为本地原厂 recovery.img 路径）
+# 3. 从小米官方 OTA 自动提取并校验 OS4.0.12.0 原厂 recovery.img（无需下载整包）
+target/release/skyward-pack stock --config devices/yupei.toml --out target/stock/yupei/recovery.img
+
+# 4. 打包最终可刷入的 Skyward Recovery 镜像
 target/release/skyward-pack recovery \
-  --stock /path/to/stock/yupei/recovery.img \
+  --stock target/stock/yupei/recovery.img \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/yupei.toml \
@@ -92,4 +99,5 @@ fastboot reboot recovery
 ## 致谢与许可证
 
 - 上游项目：[kirklin/skyward](https://github.com/kirklin/skyward)（全部 Recovery 架构、UI、FBE 解密与双系统框架均源自上游）
+- 配套 Ubuntu 26.04 主线移植项目：[Denverzzq/xiaomi-pad8-ubuntu](https://github.com/Denverzzq/xiaomi-pad8-ubuntu)
 - 许可证：沿用上游 [AGPL-3.0-or-later](LICENSE)
