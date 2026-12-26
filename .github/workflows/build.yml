@@ -168,7 +168,7 @@ jobs:
 
   release:
     name: Publish the release
-    if: github.ref_type == 'tag'
+    if: always() && github.ref_type == 'tag' && needs.tag.result == 'success' && needs.check.result == 'success' && needs.recovery.result != 'cancelled'
     needs: [tag, check, recovery]
     runs-on: ubuntu-24.04
     permissions:
@@ -184,22 +184,37 @@ jobs:
           path: images
           merge-multiple: true
           skip-decompress: true
-      - name: Sum the zips
+      - name: Sum the verified zips
         working-directory: images
-        run: sha256sum -- *.zip > SHA256SUMS
-      # Each zip shows on the release as the phone it is for, its model and
-      # then its codename, which is how people look for theirs; a device
-      # whose zip is missing stops the release.
+        run: |
+          shopt -s nullglob
+          files=(*.zip)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no verified device zips were produced"
+            exit 1
+          fi
+          sha256sum -- "${files[@]}" > SHA256SUMS
+      # Publish only devices that passed stock SHA-256 verification and
+      # produced a recovery zip.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          shopt -s nullglob
           zips=()
           for config in devices/*.toml; do
             device=$(basename "$config" .toml)
+            matches=(images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
+            if [ "${#matches[@]}" -eq 0 ]; then
+              echo "Skipping $device (did not pass verification / no artifact)"
+              continue
+            fi
             model=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["device"]["model"])' "$config")
-            zip=$(ls images/skyward-"$GITHUB_REF_NAME"-"$device"-*.zip)
-            zips+=("$zip#$model ($device)")
+            zips+=("${matches[0]}#$model ($device)")
           done
+          if [ "${#zips[@]}" -eq 0 ]; then
+            echo "::error::no verified zips matched devices/*.toml"
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes "${zips[@]}" images/SHA256SUMS
