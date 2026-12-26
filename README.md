@@ -8,7 +8,7 @@
 > **✅ 全栈实机验收通过**：
 > - `recovery_a` 持久化冷启动、3200×2136 横屏显示、NT36532E THP 270° 旋转触控、电量显示、Android 17 FBE `/data` 解密、ADB 与 MTP 全部实机稳定运行。
 > - **零改写 GPT 双系统实机验收通过**：100 GiB 原生 Ubuntu 26.04 LTS（Linux 7.4-rc2）与 HyperOS `OS4.0.12.0.XPZCNXM` 多次往返一键互切、冷启、休眠唤醒均验证通过。
-> - GitHub Actions CI（`clippy`、`cargo test`、`cargo-ndk` 与 `Recovery for yupei` 自动打包）已打通，可直接从 Actions Artifacts 下载自动构建好的 `yupei` 镜像，或按下方步骤本地构建。
+> - GitHub Actions CI（`clippy`、`cargo test`、`cargo-ndk` 与 `Recovery for yupei` 自动打包）已打通，可直接从 release 下载自动构建好的 `yupei` 镜像[Xiaomi Pad 8 (yupei)](https://github.com/Denverzzq/skyward-pad8-main/releases/download/v0.6.1/skyward-v0.6.1-yupei-OS4.0.12.0.XPZCNXM.zip)，或按下方步骤本地构建。
 
 ---
 
